@@ -70,8 +70,8 @@ Both the =thony= and =agent= users get it.
   =omarchy-zsh= package on the laptop. That package builds it from
   [[https://github.com/omacom-io/omadots][omadots]], so servers clone omadots
   directly and link =~/.config/shell= to it. =.zshrc= loads whichever exists.
-- =dotfiles server sync= pulls this repo and omadots and re-stows
-  =servers.list=. A systemd timer runs it hourly for each user. The homelab
+- =dotfiles server sync= pulls this repo and omadots, re-stows
+  =servers.list= and syncs agent plugins (see [[*Agents][Agents]]). A systemd timer runs it hourly for each user. The homelab
   repo's =ansible/roles/dotfiles= installs the tools, clones this repo to
   =~/git/dotfiles= and sets up the timer.
 - Merging to =main= is the deploy: the boxes pick changes up within the hour.
@@ -80,6 +80,31 @@ Both the =thony= and =agent= users get it.
 
 Tools come from Ubuntu's packages, installed by the homelab role. A config
 that needs a new tool needs a matching change there.
+
+** Agents
+
+Skills, MCP servers and hooks for coding agents live in
+[[https://github.com/ThonyPrice/agents][ThonyPrice/agents]], a Claude Code plugin
+marketplace named =thony=. =dotfiles agents sync= adds that marketplace if it
+is missing, updates it, and installs or updates every plugin it lists, for
+Claude Code's user scope. =dotfiles server sync= runs it last, so the servers
+pick up a change to the agents repo within the hour.
+
+- No Claude Code on the machine: it skips this step.
+- =~/.claude/settings.json= is not stowed. Claude Code, Revive and =/config=
+  all write to it, and the laptop's hooks (=notify-send=) don't belong on
+  the servers. The =claude= CLI makes the changes instead.
+- To try out changes before pushing, point the marketplace at the local
+  checkout. Sync keeps a marketplace that's already named =thony=:
+  #+begin_src bash
+  claude plugin marketplace add ~/git/agents
+  #+end_src
+- To keep a plugin only for some repos, run
+  =claude plugin disable <plugin>@thony= and enable it in that repo's
+  =.claude/settings.local.json=. Sync leaves disabled plugins disabled.
+- The repo is private: a server user needs GitHub access through git
+  (=gh auth login=; the homelab =agent= user's gitconfig uses gh as its
+  credential helper).
 
 ** Workaround: keep herdr out of systemd-oomd's reach
 

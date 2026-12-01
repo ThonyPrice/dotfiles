@@ -26,6 +26,10 @@ OMADOTS_REPO="https://github.com/omacom-io/omadots.git"
 OMADOTS_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/omadots"
 SYNC_ERROR_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/sync-error"
 
+# Agent plugins (see README.org, "Agents")
+AGENTS_REPO="ThonyPrice/agents"
+AGENTS_MARKETPLACE="thony"
+
 # ------------------------------------------------------------------------------
 # Helper Functions
 # ------------------------------------------------------------------------------
@@ -372,6 +376,59 @@ server_sync() {
     # state in ~/.config/<app> (herdr's sockets and sessions) don't write it
     # into this clone.
     config_sync "$SERVERS_LIST" --no-folding
+
+    agents_sync
+}
+
+# ------------------------------------------------------------------------------
+# Agent Functions
+# ------------------------------------------------------------------------------
+
+# Install and update every plugin the agents marketplace lists, for Claude
+# Code's user scope. Uses the claude CLI instead of stowing
+# ~/.claude/settings.json: Claude Code, Revive and /config all write that
+# file, and laptop and servers need different hooks in it.
+#
+# A marketplace already named $AGENTS_MARKETPLACE is kept as is, so the laptop
+# can point it at a local checkout (claude plugin marketplace add ~/git/agents).
+# A plugin disabled with `claude plugin disable` stays installed but disabled.
+agents_sync() {
+    if ! command_exists claude; then
+        info "Claude Code not installed, skipping agent plugins"
+        return 0
+    fi
+    command_exists jq || error "jq is needed to sync agent plugins"
+
+    local location
+    location=$(claude plugin marketplace list --json |
+        jq -r --arg m "$AGENTS_MARKETPLACE" '.[] | select(.name == $m) | .installLocation')
+
+    if [[ -z "$location" ]]; then
+        info "Adding the $AGENTS_MARKETPLACE marketplace ($AGENTS_REPO)..."
+        claude plugin marketplace add "$AGENTS_REPO" > /dev/null
+        location=$(claude plugin marketplace list --json |
+            jq -r --arg m "$AGENTS_MARKETPLACE" '.[] | select(.name == $m) | .installLocation')
+    else
+        info "Updating the $AGENTS_MARKETPLACE marketplace..."
+        claude plugin marketplace update "$AGENTS_MARKETPLACE" > /dev/null
+    fi
+
+    local manifest="$location/.claude-plugin/marketplace.json"
+    [[ -f "$manifest" ]] || error "Marketplace manifest not found: $manifest"
+
+    local installed plugin id
+    installed=$(claude plugin list --json | jq -r '.[] | select(.scope == "user") | .id')
+
+    while IFS= read -r plugin; do
+        id="${plugin}@${AGENTS_MARKETPLACE}"
+        if grep -Fxq "$id" <<< "$installed"; then
+            claude plugin update --scope user "$id" > /dev/null
+            success "$id up to date"
+        else
+            claude plugin install --scope user "$id" > /dev/null
+            success "$id installed"
+        fi
+    done < <(jq -r '.plugins[].name' "$manifest")
 }
 
 # ------------------------------------------------------------------------------
@@ -394,7 +451,10 @@ Commands:
   packages install         Install all packages from the manifest
   packages add <name>      Add a new package to the repository
 
-  server sync              On a server: pull this repo and omadots, stow servers.list
+  agents sync              Install and update the agents marketplace's plugins
+
+  server sync              On a server: pull this repo and omadots, stow
+                           servers.list, then agents sync
 
 Options:
   -h, --help              Show this help message
@@ -442,6 +502,16 @@ parse_command() {
                     ;;
                 *)
                     error "Unknown packages subcommand: $subcommand\nUse 'dotfiles --help' for usage"
+                    ;;
+            esac
+            ;;
+        agents)
+            case "$subcommand" in
+                sync)
+                    agents_sync
+                    ;;
+                *)
+                    error "Unknown agents subcommand: $subcommand\nUse 'dotfiles --help' for usage"
                     ;;
             esac
             ;;
