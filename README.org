@@ -90,7 +90,8 @@ is missing, updates it, and installs or updates every plugin it lists, for
 Claude Code's user scope. =dotfiles server sync= runs it last, so the servers
 pick up a change to the agents repo within the hour.
 
-- No Claude Code on the machine: it skips this step.
+- No Claude Code on the machine, or no GitHub login (=gh auth status=
+  fails): it skips this step.
 - =~/.claude/settings.json= is not stowed. Claude Code, Revive and =/config=
   all write to it, and the laptop's hooks (=notify-send=) don't belong on
   the servers. The =claude= CLI makes the changes instead.

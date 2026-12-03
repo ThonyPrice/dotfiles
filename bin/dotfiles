@@ -397,6 +397,13 @@ agents_sync() {
         info "Claude Code not installed, skipping agent plugins"
         return 0
     fi
+    # The marketplace is a private repo, so a box nobody has run
+    # `gh auth login` on yet (a fresh install, the homelab's test VM) skips
+    # it rather than failing the whole sync.
+    if ! command_exists gh || ! gh auth status > /dev/null 2>&1; then
+        info "Not logged in to GitHub (gh auth login), skipping agent plugins"
+        return 0
+    fi
     command_exists jq || error "jq is needed to sync agent plugins"
 
     local location
