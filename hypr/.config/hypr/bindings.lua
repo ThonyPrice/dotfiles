@@ -13,6 +13,9 @@ o.bind("SUPER + SHIFT + W", "Typora", { launch = "typora --enable-wayland-ime" }
 -- MINUS is where "/" sits on a US layout, and an easy right-hand key on Swedish.
 o.bind("SUPER + SHIFT + MINUS", "Find file", "find-file")
 
+-- Prompt for a Linear issue id and open it in the browser; see bin/linear-open.
+o.bind("SUPER + ALT + I", "Open Linear issue", "linear-open")
+
 -- Unbind defaults that conflict with the vim-style layout below.
 hl.unbind("SUPER + J")        -- Toggle window split (rebound to SUPER+S)
 hl.unbind("SUPER + K")        -- Keybindings menu (rebound to SUPER+CTRL+K)

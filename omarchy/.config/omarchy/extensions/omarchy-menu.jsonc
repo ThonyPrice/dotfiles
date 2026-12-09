@@ -38,6 +38,16 @@
     "action": "omarchy-menu-emoji"
   },
 
+  // Paste a Linear issue id (RN-5322) and Enter to open it in the browser.
+  // Also on SUPER+ALT+I; see bin/linear-open (dotfiles repo).
+  "trigger.linear": {
+    "icon": "󰌷",
+    "label": "Linear Issue",
+    "description": "Open a Linear issue by its id",
+    "aliases": ["linear", "issue", "ticket"],
+    "action": "linear-open"
+  },
+
   // Keep running with the lid closed. Sits next to "Stay Awake" in Toggle.
   // Backed by ~/.local/bin/lid-awake + lid-awake.service (dotfiles repo).
   "trigger.toggle.lid-awake": {

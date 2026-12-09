@@ -1,0 +1,30 @@
+#!/bin/bash
+# Open a Linear issue in the default browser from its id.
+#
+#   linear-open            prompt for the id in the Omarchy menu
+#   linear-open RN-5322    open it straight away
+#
+# The id may be buried in other text (a branch name, a pasted URL, a commit
+# subject); the first thing shaped like TEAM-123 wins. A bare number gets the
+# default team key, so "5322" opens RN-5322.
+
+set -euo pipefail
+
+workspace=${LINEAR_WORKSPACE:-regnora}
+default_team=${LINEAR_TEAM:-RN}
+
+input=${*:-}
+if [[ -z $input ]]; then
+    input=$(omarchy-menu-input "Linear issue") || exit 0
+fi
+
+if [[ $input =~ ([A-Za-z][A-Za-z0-9]*-[0-9]+) ]]; then
+    id=${BASH_REMATCH[1]^^}
+elif [[ $input =~ ^[[:space:]]*([0-9]+)[[:space:]]*$ ]]; then
+    id="$default_team-${BASH_REMATCH[1]}"
+else
+    omarchy-notification-send -g 󰌷 "Not a Linear issue id" "$input"
+    exit 1
+fi
+
+exec omarchy-launch-browser "https://linear.app/$workspace/issue/$id"
