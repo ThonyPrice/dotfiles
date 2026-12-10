@@ -1,0 +1,219 @@
+#!/bin/bash
+# pal: find and run the commands my repos define.
+#
+#   pal                          pick from a searchable list
+#   pal secret                   the same list, filtered
+#   pal homelab ssh              run that one, asking for what it needs
+#   pal homelab ssh homelab-0 agent      ... or naming it all
+#   pal --list                   print the list
+#
+# Every main checkout under ~/git may have a pal.conf of its own commands;
+# the folder's name is their namespace. Its format:
+#
+#   # A comment.
+#   box = homelab-0 homelab-1        choices for <box>, for the whole file
+#   stack = !ls stacks               ... or the lines a command prints
+#
+#   [apply now]                      a command's name
+#   about = Run the box's stacks now.
+#   run = ssh <box> sudo systemctl start homelab-apply
+#   box = homelab-0                  choices for this command only
+#
+# A command runs in bash, from its repo's folder. <name> in it is asked for:
+# from a list when there are choices, typed otherwise, and <name=default>
+# offers a default. Values given on the command line fill them in order.
+#
+# A command picked from the list is shown and confirmed before it runs. In
+# the list, ctrl-e puts it on the prompt to edit instead (through the zsh
+# function in .zshrc; elsewhere it is printed), and ctrl-y copies it.
+
+set -euo pipefail
+
+root=${PAL_ROOT:-$HOME/git}
+history=${XDG_STATE_HOME:-$HOME/.local/state}/pal/history
+placeholder='<([a-z][a-z0-9_-]*)(=([^>]*))?>'
+tab=$'\t'
+
+# pal.conf -> "C ns name about run" and "A ns section arg choices" lines,
+# tab-separated. Choices outside a section have "*" for it.
+parse() {
+  awk -v ns="$2" '
+    function flush() { if (name != "") printf "C\t%s\t%s\t%s\t%s\n", ns, name, about, run }
+    /^[[:space:]]*(#|$)/ { next }
+    /^\[.*\][[:space:]]*$/ {
+      flush(); name = $0; gsub(/^\[|\][[:space:]]*$/, "", name); about = run = ""; next
+    }
+    !/=/ { next }
+    {
+      key = $0; sub(/[[:space:]]*=.*/, "", key)
+      val = $0; sub(/^[^=]*=[[:space:]]*/, "", val)
+      if (name != "" && key == "about") about = val
+      else if (name != "" && key == "run") run = val
+      else printf "A\t%s\t%s\t%s\t%s\n", ns, (name == "" ? "*" : name), key, val
+    }
+    END { flush() }' "$1"
+}
+
+# Main checkouts only: a worktree (its .git is a file) would list its repo's
+# commands a second time.
+load() {
+  local f dir
+  for f in "$root"/*/pal.conf; do
+    dir=${f%/*}
+    [[ -f $f && -d $dir/.git ]] || continue
+    parse "$f" "${dir##*/}"
+  done
+}
+
+# "ns name about run" lines, the most recently run first.
+commands() {
+  awk -F'\t' -v history="$history" '
+    FILENAME == history { last[$1 FS $2] = FNR; next }
+    $1 == "C" { printf "%d\t%s\t%s\t%s\t%s\n", last[$2 FS $3], $2, $3, $4, $5 }
+  ' "$history" - <<<"$catalog" | sort -t"$tab" -k1,1nr -s | cut -f2-
+}
+
+# Sets $about and $run; fails when there is no such command.
+lookup() {
+  local line
+  line=$(awk -F'\t' -v ns="$1" -v name="$2" \
+    '$1 == "C" && $2 == ns && $3 == name { print $4 FS $5; exit }' <<<"$catalog")
+  [[ -n $line ]] || return 1
+  about=${line%%"$tab"*} run=${line#*"$tab"}
+}
+
+# The choices for an argument, one per line: the command's own, else the file's.
+choices() {
+  local ns=$1 name=$2 arg=$3 spec
+  spec=$(awk -F'\t' -v ns="$ns" -v name="$name" -v arg="$arg" '
+    $1 == "A" && $2 == ns && $4 == arg && $3 == name { own = $5; found = 1 }
+    $1 == "A" && $2 == ns && $4 == arg && $3 == "*" { file = $5; any = 1 }
+    END { print found ? own : (any ? file : "") }' <<<"$catalog")
+  if [[ $spec == !* ]]; then
+    (cd "$root/$ns" && bash -c "${spec#!}")
+  elif [[ -n $spec ]]; then
+    tr -s ' ' '\n' <<<"$spec"
+  fi
+}
+
+ask() {
+  local ns=$1 name=$2 arg=$3 default=$4 list value
+  list=$(choices "$ns" "$name" "$arg")
+  if [[ -n $list ]]; then
+    # The default first, so enter takes it.
+    [[ -z $default ]] || list=$(printf '%s\n' "$default"; grep -vxF -- "$default" <<<"$list" || true)
+    fzf --height=~40% --reverse --prompt="$arg? " <<<"$list"
+  else
+    read -e -r -p "$arg? " -i "$default" value </dev/tty
+    printf '%s\n' "$value"
+  fi
+}
+
+# Sets $command: $run with each <name> replaced by the next value given, or
+# by the answer when they run out.
+fill() {
+  local ns=$1 name=$2 found value
+  shift 2
+  command=$run
+  while [[ $command =~ $placeholder ]]; do
+    found=${BASH_REMATCH[0]}
+    if (($#)); then
+      value=$1
+      shift
+    else
+      value=$(ask "$ns" "$name" "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:-}") || exit 130
+    fi
+    command=${command//"$found"/$(printf '%q' "$value")}
+  done
+}
+
+preview() {
+  lookup "$1" "$2" || exit 0
+  local rest=$run asks=()
+  while [[ $rest =~ $placeholder ]]; do
+    asks+=("${BASH_REMATCH[1]}")
+    rest=${rest//"${BASH_REMATCH[0]}"/}
+  done
+  printf '%s: %s\n\n%s\n\n' "$1" "$2" "$about"
+  ((${#asks[@]} == 0)) || printf 'Asks for: %s\n\n' "$(printf '%s, ' "${asks[@]}" | sed 's/, $//')"
+  printf 'Runs:\n  %s\n' "$run"
+}
+
+mkdir -p "${history%/*}"
+touch "$history"
+catalog=$(load)
+
+case ${1:-} in
+  -h | --help)
+    sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
+    exit
+    ;;
+  --list)
+    commands | awk -F'\t' '{ printf "%-10s %-22s %s\n", $1, $2, $3 }'
+    exit
+    ;;
+  --preview)
+    preview "$2" "$3"
+    exit
+    ;;
+esac
+
+if ! grep -q '^C' <<<"$catalog"; then
+  echo "pal: no commands: no pal.conf in the repos under $root" >&2
+  exit 1
+fi
+
+# A namespace followed by a command's name runs it; words after the name
+# are its values. The longest name that matches wins.
+ns='' name='' key='' confirm=''
+values=()
+if (($# >= 2)); then
+  for ((n = $# - 1; n >= 1; n--)); do
+    if lookup "$1" "${*:2:n}"; then
+      ns=$1 name=${*:2:n}
+      values=("${@:n+2}")
+      break
+    fi
+  done
+fi
+
+if [[ -z $name ]]; then
+  command -v fzf >/dev/null || { echo "pal: fzf is not installed" >&2; exit 1; }
+  self=$(printf '%q' "$(readlink -f "$0")")
+  picked=$(commands |
+    awk -F'\t' '{ printf "\033[36m%-10s\033[0m %-22s \033[2m%s\033[0m\t%s\t%s\n", $1, $2, $3, $1, $2 }' |
+    fzf --ansi --reverse --exact --no-hscroll --delimiter='\t' --with-nth=1 --tiebreak=index \
+      --query="$*" --expect=ctrl-e,ctrl-y \
+      --header='enter run · ctrl-e edit · ctrl-y copy' \
+      --preview="$self --preview {2} {3}" --preview-window=right,40%,wrap) || exit 130
+  key=$(head -n1 <<<"$picked")
+  IFS=$tab read -r _ ns name <<<"$(tail -n1 <<<"$picked")"
+  lookup "$ns" "$name"
+  confirm=1
+fi
+
+fill "$ns" "$name" "${values[@]}"
+dir=$root/$ns
+
+if [[ -n $key ]]; then
+  # Outside its repo the command needs the folder it runs from.
+  [[ $PWD == "$dir" ]] || command="cd ${dir/#"$HOME"/\~} && $command"
+  if [[ $key == ctrl-y ]] && command -v wl-copy >/dev/null; then
+    wl-copy -- "$command"
+    echo "copied: $command" >&2
+  elif [[ $key == ctrl-e && -n ${PAL_EDIT_FILE:-} ]]; then
+    printf '%s' "$command" >"$PAL_EDIT_FILE"
+  else
+    printf '%s\n' "$command"
+  fi
+  exit
+fi
+
+printf '→ %s\n' "$command" >&2
+if [[ -n $confirm ]]; then
+  read -r -p 'run? [Y/n] ' answer </dev/tty
+  [[ -z $answer || $answer == [Yy]* ]] || exit 130
+fi
+printf '%s\t%s\n' "$ns" "$name" >>"$history"
+cd "$dir"
+exec bash -c "$command"

@@ -26,6 +26,12 @@ config, or add a config or tool, check:
 
 Say in your summary whether the servers are affected, even when they aren't.
 
+## pal
+
+`bin/pal` lists and runs the commands each repo under `~/git` defines in a
+`pal.conf` of its own (format in the script's header). This repo's are in
+`pal.conf`: a script in `bin/` that is run by hand gets an entry there.
+
 ## Checks
 
 CI runs ShellCheck over executable scripts (not `zsh/` or `bash/`).
