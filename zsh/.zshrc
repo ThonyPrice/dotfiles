@@ -47,6 +47,19 @@ alias ...='zd ./../..'
 alias "cd .."='zd ./..'
 alias "cd ..."='zd ./../..'
 
+# pal (bin/pal, laptop only): lets ctrl-e in its list put the command on the
+# prompt to edit, which a script can't do for the shell that ran it.
+if command -v pal &>/dev/null; then
+  pal() {
+    local edit=$(mktemp) rc
+    PAL_EDIT_FILE=$edit command pal "$@"
+    rc=$?
+    [[ -s $edit ]] && print -z -- "$(<$edit)"
+    rm -f $edit
+    return $rc
+  }
+fi
+
 # Revive's block: resumes the agent a herdr-core terminal lost to a reboot.
 # Only where the homelab agent role installs it; does nothing elsewhere.
 if [[ -f ~/.local/share/herdr-revive/.zshrc ]]; then

@@ -9,6 +9,8 @@ This repository contains:
 - Package installation scripts, managed through =omarchy-packages/=
 - Configuration files for =nix=, =hypr=, and other applications
 - Personal shell scripts in =bin/=
+- =pal=, a searchable list of my own commands: each repo under =~/git= lists its
+  commands in a =pal.conf=, and =pal= finds and runs them (see =bin/pal=)
 - A unified =dotfiles= management script for syncing configs and installing packages
 
 ** Fresh Install
