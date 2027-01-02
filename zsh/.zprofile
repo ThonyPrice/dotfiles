@@ -11,3 +11,5 @@
 
 PATH=~/.local/bin:$PATH
 PATH=~/.emacs.d/bin:$PATH
+# Global npm tools: ~/.npmrc sets prefix=~/.npm-global
+PATH=~/.npm-global/bin:$PATH
